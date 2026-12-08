@@ -2,6 +2,7 @@ import { DOWNWARD, type Controller, type Disturbance, type StandCommand, type St
 import { makeLqr } from "../src/controllers/lqr.ts";
 import { makePid } from "../src/controllers/pid.ts";
 import { makeSwingUp } from "../src/controllers/swing-up.ts";
+import { compileFormula } from "../src/controllers/formula.ts";
 import { demoLqr, demoPid, demoSwing, demoTiming, standDemoProfile, type DemoControl } from "../src/demo.ts";
 import { Simulation } from "../src/simulation.ts";
 import { makeStandPlant, type StandProfile } from "../src/stand.ts";
@@ -28,6 +29,7 @@ export interface StandExperiment extends Pick<TheoryExperiment, "initial" | "con
   controlPeriod: number;
   level: 1 | 2 | 3;
   pulse: "none" | "torque" | "left-switch" | "right-switch";
+  formula?: { source: string; input: "sensor" | "true-state" };
 }
 
 export function defaultStand(control: DemoControl = "lqr"): StandExperiment {
@@ -61,6 +63,7 @@ export function createStand(config: StandExperiment, custom?: Controller<StandCo
     "swing-up": makeSwingUp(profile.mechanics, demoSwing, hold, convert),
   };
   const driveCheck = pulse === "left-switch" || pulse === "right-switch";
+  const formula = !driveCheck && config.formula ? compileFormula(config.formula.source) : undefined;
   const direction = pulse === "left-switch" ? -1 : 1;
   const check: Controller<StandCommand> = {
     reset() {},
@@ -72,7 +75,9 @@ export function createStand(config: StandExperiment, custom?: Controller<StandCo
   const disturbance = (time: number): Disturbance => ({ force: 0, torque: pulse === "torque" && time >= 1 && time < 1.1 ? .15 : 0 });
   return new Simulation({
     physicsStep: demoTiming.physicsStep, controlPeriod, initial, targetX, disturbance,
-    plant: makeStandPlant(profile), controller: driveCheck ? check : custom ?? controllers[config.control],
+    plant: makeStandPlant(profile), controller: driveCheck ? check : formula?.createController() ?? custom ?? controllers[config.control],
+    controlObservation: formula && config.formula?.input === "true-state" ?
+      (measured, actual) => ({ ...measured, ...actual, positionSource: "true-state" }) : undefined,
   });
 }
 
@@ -81,5 +86,5 @@ export function applyStandScenario(config: StandExperiment, pulse: StandExperime
   const { rail, switches } = config.profile;
   const x = pulse === "left-switch" ? switches.left + Math.min(.035, (switches.right - switches.left) / 4) :
     switches.right - Math.min(.035, (switches.right - switches.left) / 4);
-  return { ...config, pulse, control: "off", initial: { x: Math.max(rail.min, Math.min(rail.max, x)), v: 0, phi: 0, omega: 0 } };
+  return { ...config, pulse, control: "off", formula: undefined, initial: { x: Math.max(rail.min, Math.min(rail.max, x)), v: 0, phi: 0, omega: 0 } };
 }

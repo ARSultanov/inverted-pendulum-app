@@ -49,10 +49,11 @@
         <section class="panel settings-panel">
           <h3>Управление</h3>
           <div id="stand-controls" class="fields" hidden>
+            <label>Профиль <select id="profile-choice"></select></label>
             <label>Уровень <select id="level"><option value="1">Настройка PID</option><option value="2">Выбор регулятора</option><option value="3" selected>Полный эксперимент</option></select></label>
             <label>Сценарий <select id="scenario"><option value="none">По начальным условиям</option><option value="torque">Импульс момента</option><option value="left-switch">Левый концевик</option><option value="right-switch">Правый концевик</option></select></label>
           </div>
-          <label class="stack">Регулятор <select id="controller"><option value="off">Без управления</option><option value="pid">PID · удержание</option><option value="lqr" selected>LQR · удержание</option><option value="swing-up">Подъём снизу · LQR</option></select></label>
+          <label class="stack">Регулятор <select id="controller"><option value="off">Без управления</option><option value="pid">PID · удержание</option><option value="lqr" selected>LQR · удержание</option><option value="swing-up">Подъём снизу · LQR</option><option value="custom" hidden>Свой регулятор</option></select></label>
           <p id="control-note"></p>
           <form id="parameters">
             <fieldset id="parameter-fields">
@@ -61,6 +62,23 @@
               <details id="theory-model"><summary>Физическая модель</summary><div id="model-fields" class="fields"></div><button id="model-default" type="button">Вернуть профиль</button></details>
               <details id="stand-model" hidden><summary>Профиль стенда и датчики</summary><div id="stand-model-fields" class="fields"></div><button type="button" id="calibrate">Установить виртуальный нуль сверху</button></details>
               <details id="stand-sources" hidden><summary>Происхождение параметров</summary><div id="sources-fields" class="fields"></div></details>
+              <details id="formula-panel" open hidden>
+                <summary>Формулы регулятора</summary>
+                <label class="stack">Входы <select id="formula-input"><option value="sensor">Виртуальные датчики</option><option value="true-state">Точное состояние · отладка</option></select></label>
+                <label class="stack">Описание JSON <textarea id="formula-source" spellcheck="false" rows="12"></textarea></label>
+                <div class="toggles">
+                  <button type="button" id="formula-example">Пример с памятью</button>
+                  <button type="button" id="formula-validate">Проверить</button>
+                  <button type="button" id="formula-export">Скачать JSON</button>
+                  <label class="file-label">Открыть файл<input id="formula-import" type="file" accept=".json,application/json"></label>
+                </div>
+                <details>
+                  <summary>Справка формата</summary>
+                  <p><code>x</code> (м), <code>v</code> (м/с), <code>phi</code> (рад), <code>omega</code> (рад/с), <code>left</code> и <code>right</code> (0/1), <code>dt</code> и <code>t</code> (с), <code>target</code> (м). Перечислите используемые входы в <code>inputs</code>.</p>
+                  <p>Поля <code>command.kind</code> и <code>command.unit</code> задают пару <code>velocity</code> / <code>m/s</code> или <code>acceleration</code> / <code>m/s^2</code>. Для памяти задайте <code>initial</code> и <code>update</code>. Команда и обновления используют значения на начало такта.</p>
+                  <p>Поддерживаются арифметика, сравнения, <code>?:</code>, <code>&amp;&amp;</code>, <code>||</code> и функции <code>abs</code>, <code>sin</code>, <code>cos</code>, <code>sqrt</code>, <code>sign</code>, <code>min</code>, <code>max</code>, <code>clamp</code>. Пример ошибки: <code>command.expression — неизвестная переменная «angle»</code>.</p>
+                </details>
+              </details>
               <button class="apply" type="submit">Применить и сбросить</button>
             </fieldset>
           </form>
@@ -76,6 +94,16 @@
           <h3>Шаговый привод</h3>
           <p>Передача пересчитывает скорость в частоту микрошагов. При движении к активному концевику привод тормозит с предельным ускорением. Физический край останавливает прогон.</p>
           <p id="position-source"></p>
+        </section>
+        <section class="panel settings-panel" id="stand-files" hidden>
+          <h3>Файлы стенда</h3>
+          <p>Экспортируются применённые настройки.</p>
+          <div class="toggles">
+            <label class="file-label">Открыть JSON<input type="file" id="stand-import" accept=".json,application/json"></label>
+            <button type="button" id="profile-export">Профиль</button>
+            <button type="button" id="experiment-export">Эксперимент</button>
+            <button type="button" id="pid-export">Пресет PID</button>
+          </div>
         </section>
       </aside>
     </div>

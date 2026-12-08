@@ -86,6 +86,7 @@ export interface SimulationOptions<C extends Command> {
   readonly controlPeriod: number; // s, whole number of physics steps
   readonly targetX?: number; // m
   readonly disturbance?: (time: number, state: State) => Disturbance;
+  readonly controlObservation?: (measured: Observation, state: State) => Observation;
 }
 
 export interface Sample<C extends Command = Command> {
@@ -101,6 +102,7 @@ export interface Sample<C extends Command = Command> {
 export type SimulationEvent =
   | { readonly time: number; readonly kind: "phase"; readonly phase: Phase }
   | { readonly time: number; readonly kind: "disturbance"; readonly active: boolean }
+  | { readonly time: number; readonly kind: "error"; readonly message: string }
   | { readonly time: number; readonly kind: "limit"; readonly limit: Limit };
 
 export const NO_DISTURBANCE: Disturbance = { force: 0, torque: 0 };

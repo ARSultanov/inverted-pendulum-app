@@ -74,6 +74,10 @@ input[type=checkbox] { accent-color: var(--accent); }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { padding: 7px; text-align: left; border-bottom: 1px solid var(--border); }
 #stand-controls { padding: 0 0 12px; }
+#formula-panel .stack { margin-block: 8px; }
+textarea { width: 100%; resize: vertical; font: 12px/1.5 ui-monospace, monospace; }
+.file-label { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.file-label input { max-width: 100%; font-size: 12px; }
 [hidden] { display: none !important; }
 @media (max-width: 900px) { .workspace { grid-template-columns: minmax(0, 1fr); } .settings { grid-row: 2; } }
 @media (max-width: 590px) { .masthead, main { padding-inline: 12px; } .masthead { gap: 5px; } nav { gap: 2px; } nav a { padding-inline: 6px; } .graphs { grid-template-columns: 1fr; } }

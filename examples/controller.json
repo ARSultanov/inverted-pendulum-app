@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "inputs": ["x", "v", "phi", "omega", "left", "right", "dt", "target"],
+  "parameters": {
+    "kx": 5.3681964,
+    "kv": 6.6845349,
+    "ka": 42.4090819,
+    "kw": 7.1873386,
+    "ki": 0.02
+  },
+  "memory": {
+    "sum": { "initial": 0, "update": "clamp(sum + (x - target) * dt, -0.5, 0.5)" }
+  },
+  "command": {
+    "kind": "acceleration",
+    "unit": "m/s^2",
+    "expression": "clamp(kx*(x-target) + kv*v + ka*phi + kw*omega + ki*sum, left ? 0 : -25, right ? 0 : 25)"
+  }
+}

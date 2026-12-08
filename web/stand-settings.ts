@@ -65,6 +65,15 @@ export function showStandSettings(config: StandExperiment) {
     { id: "position-resolution", label: "Дискретность положения · м", value: positionSensor.kind === "encoder" ? positionSensor.resolution : .00002, min: 1e-8, max: 1 },
     { id: "position-period", label: "Период датчика каретки · мс", value: positionSensor.period * 1000, min: 1, max: 1000 },
   ]);
+  const nameRow = document.createElement("label");
+  const name = document.createElement("input");
+  name.type = "text";
+  name.id = "profile-name";
+  name.value = profile.name;
+  name.maxLength = 100;
+  name.required = true;
+  nameRow.append("Имя профиля", name);
+  fields.prepend(nameRow);
   const transmissionMode = select(fields, "transmission", "Пересчёт ремня", { radius: "По радиусу", pitch: "По зубьям" }, pitch ? "pitch" : "radius");
   select(fields, "angle-kind", "Энкодер угла", { as5600: "AS5600", shaft: "Валовый" }, angleSensor.kind);
   select(fields, "angle-direction", "Направление отсчёта", { 1: "Прямое", "-1": "Обратное" }, String(angleSensor.direction));
@@ -92,6 +101,7 @@ export function readStandSettings(config: StandExperiment): StandExperiment {
   const old = config.profile;
   const profile: BenchProfile = {
     ...old,
+    name: byId<HTMLInputElement>("profile-name").value.trim(),
     mechanics: { ...old.mechanics },
     view: { ...old.view },
     rail: { min: -number("origin"), max: number("track") - number("origin") },
@@ -127,6 +137,7 @@ export function readStandSettings(config: StandExperiment): StandExperiment {
 
 export function validateStandGeometry(profile: BenchProfile) {
   const { rail, switches, mechanics } = profile;
+  if (!profile.name) throw new RangeError("Введите имя профиля.");
   if (!(rail.min <= 0 && rail.max >= 0 && rail.min < rail.max)) throw new RangeError("Ноль каретки должен находиться на рельсе.");
   if (!(rail.min < switches.left && switches.left < switches.right && switches.right < rail.max)) {
     throw new RangeError("Концевики должны идти слева направо внутри физического хода.");

@@ -17,6 +17,7 @@ export function eventDescription(event: SimulationEvent) {
     case "limit": return limits[event.limit];
     case "disturbance": return event.active ? "Начало возмущения" : "Конец возмущения";
     case "phase": return phases[event.phase];
+    case "error": return event.message;
   }
 }
 
@@ -83,20 +84,21 @@ export function standCsv(run: Run) {
   const events = new Map<number, string[]>();
   for (const event of run.simulation.events) {
     const description = event.kind === "phase" ? event.phase : event.kind === "limit" ? event.limit :
-      event.active ? "disturbance-start" : "disturbance-end";
+      event.kind === "error" ? "error: " + event.message : event.active ? "disturbance-start" : "disturbance-end";
     const atTime = events.get(event.time) ?? [];
     atTime.push(description);
     events.set(event.time, atTime);
   }
   const rows = [columns.join(",")];
-  if (events.has(0)) rows.push(["0", ...Array(columns.length - 2).fill(""), events.get(0)!.join("|")].join(","));
+  const escape = (text: string | undefined) => text === undefined ? "" : '"' + text.replaceAll('"', '""') + '"';
+  if (events.has(0)) rows.push(["0", ...Array(columns.length - 2).fill(""), escape(events.get(0)!.join("|"))].join(","));
   for (const s of run.history) {
     const o = s.observation;
     rows.push([
       s.time, s.state.x, s.state.v, wrapAngle(s.state.phi), s.state.omega, o.x, o.v, o.phi, o.omega, o.positionSource, +o.leftLimit, +o.rightLimit,
       s.command.kind === "velocity" ? s.command.value : "", s.command.kind === "acceleration" ? s.command.value : "",
       s.applied.targetVelocity, s.applied.cartAcceleration, s.applied.stepRate, s.applied.stepPosition, s.disturbance.torque,
-      s.phase, s.applied.limits.join("|"), events.get(s.time)?.join("|"),
+      s.phase, s.applied.limits.join("|"), escape(events.get(s.time)?.join("|")),
     ].join(","));
   }
   return rows.join("\r\n") + "\r\n";

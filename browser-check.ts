@@ -57,7 +57,7 @@ try {
     });
   }
   async function evaluate(expression: string) {
-    const response = await send("Runtime.evaluate", { expression, returnByValue: true });
+    const response = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
     assert(!response.exceptionDetails, JSON.stringify(response.exceptionDetails));
     return response.result.value;
   }
@@ -94,8 +94,47 @@ try {
     await evaluate("document.querySelector('#compare').click()");
   }
   assert.equal(await evaluate("document.querySelectorAll('#comparisons tbody tr').length"), 2);
+  await evaluate(`choose('scenario', 'none'); choose('controller', 'custom');
+    document.querySelector('#formula-example').click();`);
+  await retry(async () => assert.match(await evaluate("document.querySelector('#formula-source').value"), /"sum"/));
+  await evaluate(`const formula = document.querySelector('#formula-source');
+    const upload = (id, name, contents) => {
+      const field = document.getElementById(id);
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([contents], name, { type: 'application/json' }));
+      field.files = transfer.files;
+      field.dispatchEvent(new Event('change'));
+    };
+    const save = async (id) => {
+      const originalCreate = URL.createObjectURL, originalClick = HTMLAnchorElement.prototype.click;
+      let blob;
+      URL.createObjectURL = (content) => { blob = content; return 'blob:pendulum-test'; };
+      HTMLAnchorElement.prototype.click = () => {};
+      try { document.getElementById(id).click(); return await blob.text(); }
+      finally { URL.createObjectURL = originalCreate; HTMLAnchorElement.prototype.click = originalClick; }
+    };
+    const example = formula.value;
+    upload('formula-import', 'controller.json', example);
+    choose('formula-input', 'true-state');`);
+  await retry(async () => assert.match(await evaluate("document.querySelector('#message').textContent"), /Формулы загружены/));
+  await evaluate("document.querySelector('#step').click()");
+  await retry(async () => assert.match(await evaluate("document.querySelector('#phase').textContent"), /точное состояние/));
+  const csv = await evaluate("save('save-csv')");
+  assert.match(csv, /command_acceleration \[m\/s\^2\]/);
+  const experiment = JSON.parse(await evaluate("save('experiment-export')"));
+  assert.equal(experiment.data.formula.input, "true-state");
+  await evaluate(`upload('stand-import', 'experiment.json', ${JSON.stringify(JSON.stringify(experiment))})`);
+  await retry(async () => assert.equal(await evaluate("document.querySelector('#message').textContent"), "Настройки загружены."));
+  await evaluate("document.querySelector('#step').click()");
+  await retry(async () => assert.equal(await evaluate("document.querySelector('#clock').textContent"), "0,001 с"));
+  assert.equal(await evaluate("save('save-csv')"), csv);
+  await evaluate(`document.querySelector('#reset').click();
+    formula.value = JSON.stringify({ version: 1, inputs: [], command: { kind: 'velocity', unit: 'm/s', expression: '1 / 0' } });
+    document.querySelector('#step').click();`);
+  await retry(async () => assert.match(await evaluate("document.querySelector('#message').textContent"), /конечным числом/));
+  assert.match(await evaluate("document.querySelector('#event-list').textContent"), /command.expression/);
   assert.deepEqual(errors, []);
-  console.log("Chrome: theory, playback, swing-up, stand, calibration, both switches and comparison passed");
+  console.log("Chrome: theory, playback, swing-up, stand, calibration, switches, comparison, CSV, import/export and formulas passed");
 } finally {
   socket?.close();
   chrome?.kill();

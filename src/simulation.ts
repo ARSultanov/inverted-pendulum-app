@@ -51,17 +51,23 @@ export class Simulation<C extends Command> {
 
   step(): Sample<C> | undefined {
     if (this.#stopped) return undefined;
-    const { plant, controller, physicsStep, controlPeriod, targetX = 0, disturbance } = this.#options;
+    const { plant, controller, physicsStep, controlPeriod, targetX = 0, disturbance, controlObservation } = this.#options;
     const startTime = this.time;
     if (this.#tick % this.#controlTicks === 0) {
-      const next = controller.update({
-        observation: plant.observe(this.#state, startTime),
-        targetX,
-        period: controlPeriod,
-        time: startTime,
-      });
-      if (!Number.isFinite(next.command.value)) {
-        throw new RangeError(`Invalid command at t=${startTime} s`);
+      const observed = plant.observe(this.#state, startTime);
+      let next: ControlOutput<C>;
+      try {
+        next = controller.update({
+          observation: controlObservation?.(observed, this.#state) ?? observed,
+          targetX,
+          period: controlPeriod,
+          time: startTime,
+        });
+        if (!Number.isFinite(next.command.value)) throw new RangeError("Invalid command");
+      } catch (error) {
+        this.#events.push({ time: startTime, kind: "error", message: (error as Error).message });
+        this.#stopped = true;
+        throw error;
       }
       plant.setCommand(next.command, controlPeriod);
       if (next.phase !== this.#output?.phase) {
