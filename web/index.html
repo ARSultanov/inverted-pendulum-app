@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Обратный маятник</title>
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="mark" aria-hidden="true">∠</span><h1>Обратный маятник</h1></div>
+    <nav aria-label="Режим симулятора"><a href="#theory" aria-current="page">Теория</a></nav>
+  </header>
+  <main>
+    <div class="heading"><div><p class="eyebrow">ДЕМОНСТРАЦИОННЫЙ ПРОФИЛЬ</p><h2 id="mode-title">Теория</h2></div><output id="clock">0,000 с</output></div>
+    <div class="workspace">
+      <div class="primary">
+        <section class="panel stage" aria-label="Сцена симуляции">
+          <div class="stage-head"><strong id="phase">Пауза</strong><label id="interaction-label">Мышь <select id="interaction"><option value="disturbance">Возмущение</option><option value="initial">Начальные условия</option></select></label></div>
+          <canvas id="scene" aria-label="Каретка с маятником">Сцена каретки с маятником</canvas>
+          <div class="transport">
+            <button id="play" class="accent" type="button">Старт</button>
+            <button id="step" type="button">Шаг</button>
+            <button id="reset" type="button">Сброс</button>
+            <label>Темп <select id="speed"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+          </div>
+        </section>
+        <section class="panel readings" id="readings" aria-label="Текущее состояние"></section>
+        <div class="toggles event-legend" aria-label="Метки графиков">
+          <span class="phase-key">● Фаза регулятора</span><span class="disturbance-key">● Возмущение</span><span class="limit-key">● Ограничение</span>
+        </div>
+        <section id="graphs" class="graphs" aria-label="Графики"></section>
+      </div>
+      <aside class="settings">
+        <section class="panel settings-panel">
+          <h3>Управление</h3>
+          <label class="stack">Регулятор <select id="controller"><option value="off">Без управления</option><option value="pid">PID · удержание</option><option value="lqr" selected>LQR · удержание</option><option value="swing-up">Подъём снизу · LQR</option></select></label>
+          <p id="control-note"></p>
+          <form id="parameters">
+            <fieldset id="parameter-fields">
+              <details open><summary>Начальные условия</summary><div id="initial-fields" class="fields"></div></details>
+              <details><summary>Коэффициенты регулятора</summary><div id="gain-fields" class="fields"></div><button id="gains-default" type="button">Вернуть пресет</button></details>
+              <details><summary>Физическая модель</summary><div id="model-fields" class="fields"></div><button id="model-default" type="button">Вернуть профиль</button></details>
+              <button class="apply" type="submit">Применить и сбросить</button>
+            </fieldset>
+          </form>
+          <p id="message" role="status"></p>
+        </section>
+        <section class="panel settings-panel" id="theory-notes">
+          <h3>Механика движения</h3>
+          <p>Угол φ отсчитывается от верхней вертикали. У CTMS θ = π + φ. Верхнее равновесие неустойчиво. При смещении шарнира вправо маятник получает относительное ускорение влево.</p>
+          <p>Реакция шарнира связывает каретку и стержень. Момент инерции относительно шарнира равен I + ml². Касательная скорость центра масс относительно шарнира равна lω, центростремительное ускорение равно lω². Линеаризация описывает малые отклонения, а регулятор рассчитывает команду по состоянию модели.</p>
+          <div class="toggles"><label><input id="tangent" type="checkbox"> Касательная скорость</label><label><input id="radial" type="checkbox"> Центростремительное ускорение</label></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <script type="module" src="/web/app.ts"></script>
+</body>
+</html>

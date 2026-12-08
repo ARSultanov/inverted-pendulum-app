@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
+    "start": "node server.ts",
     "test": "node --test",
     "scenarios": "node tests/scenarios.ts"
   }

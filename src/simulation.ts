@@ -12,6 +12,7 @@ export class Simulation<C extends Command> {
   #stopped = false;
   #output?: ControlOutput<C>;
   #activeLimits = new Set<Limit>();
+  #disturbed = false;
 
   constructor(options: SimulationOptions<C>) {
     const { physicsStep, controlPeriod, initial, targetX = 0 } = options;
@@ -43,6 +44,7 @@ export class Simulation<C extends Command> {
     this.#output = undefined;
     this.#events.length = 0;
     this.#activeLimits.clear();
+    this.#disturbed = false;
     this.#options.plant.reset(this.#state);
     this.#options.controller.reset();
   }
@@ -71,6 +73,11 @@ export class Simulation<C extends Command> {
     const external = disturbance?.(startTime, this.#state) ?? NO_DISTURBANCE;
     if (!Number.isFinite(external.force) || !Number.isFinite(external.torque)) {
       throw new RangeError(`Invalid disturbance at t=${startTime} s`);
+    }
+    const disturbed = external.force !== 0 || external.torque !== 0;
+    if (disturbed !== this.#disturbed) {
+      this.#events.push({ time: startTime, kind: "disturbance", active: disturbed });
+      this.#disturbed = disturbed;
     }
     const applied = plant.step(this.#state, physicsStep, external);
     this.#tick += 1;

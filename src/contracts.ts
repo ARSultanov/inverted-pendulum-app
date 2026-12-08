@@ -100,6 +100,7 @@ export interface Sample<C extends Command = Command> {
 
 export type SimulationEvent =
   | { readonly time: number; readonly kind: "phase"; readonly phase: Phase }
+  | { readonly time: number; readonly kind: "disturbance"; readonly active: boolean }
   | { readonly time: number; readonly kind: "limit"; readonly limit: Limit };
 
 export const NO_DISTURBANCE: Disturbance = { force: 0, torque: 0 };
