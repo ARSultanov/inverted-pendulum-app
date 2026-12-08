@@ -1,10 +1,14 @@
 import { clamp, NO_DISTURBANCE, wrapAngle } from "../src/contracts.ts";
 import type { Disturbance, Sample, State } from "../src/contracts.ts";
 import type { DemoControl } from "../src/demo.ts";
-import { drawTheory, makeGraph, theoryGeometry } from "./canvas.ts";
+import { drawTheory, theoryGeometry } from "./canvas.ts";
 import { createTheory, defaultTheory, DEG, physicsStep, Run } from "./experiment.ts";
 import { byId, checked, setNumber } from "./fields.ts";
 import { readGains, readInitial, readMechanics, showGains, showInitial, showMechanics } from "./theory-settings.ts";
+import { applyStandScenario, createStand, defaultStand, type StandExperiment } from "./stand-experiment.ts";
+import { readStandSettings, showStandSettings, value } from "./stand-settings.ts";
+import { StandScene } from "./stand-scene.ts";
+import { buildGraphs, download, eventDescription, format, phases, readings, standCsv } from "./results.ts";
 
 const canvas = byId<HTMLCanvasElement>("scene");
 const play = byId<HTMLButtonElement>("play");
@@ -19,40 +23,24 @@ const notes = {
   lqr: "LQR использует x, v, φ и ω. Веса Q штрафуют отклонения состояния, R — усилие. Пресет demo-theory-v1 линеаризован около верхней вертикали.",
   "swing-up": "Каретка изменяет энергию маятника. Захват LQR происходит в пределах 10° от вертикали при |ω| ≤ 1,4 рад/с.",
 };
-const phases = { "open-loop": "Без управления", hold: "Удержание", "swing-up": "Подъём" };
 let config = defaultTheory();
+let stand = defaultStand();
+let model: "theory" | "stand" = "theory";
+const isStand = () => model === "stand";
+const active = () => isStand() ? stand : config;
+const standScene = new StandScene(canvas);
 let initial = config.initial;
 let running = false, previousFrame = 0, budget = 0;
 let result = "";
 let drag: { id: number; part: "cart" | "pendulum"; x: number; y: number; offset: number } | undefined;
 let run = new Run(createTheory(config, disturbance));
 
-const graphParent = byId("graphs");
-const series = (label: string, value: (sample: Sample) => number, color = "#6de6bd") => ({ label, value, color });
-const graphs = [
-  makeGraph(graphParent, "Положение каретки", "м", [series("Положение", s => s.state.x)]),
-  makeGraph(graphParent, "Скорость каретки", "м/с", [series("Скорость", s => s.state.v)]),
-  makeGraph(graphParent, "Угол маятника", "°", [series("Угол", s => wrapAngle(s.state.phi) * DEG)]),
-  makeGraph(graphParent, "Угловая скорость", "°/с", [series("Скорость", s => s.state.omega * DEG)]),
-  makeGraph(graphParent, "Горизонтальная сила", "Н", [
-    series("Рука", s => s.disturbance.force, "#f7c77b"),
-    series("Команда", s => s.command.value, "#82b8ff"),
-    series("Фактическая", s => s.applied.appliedForce ?? 0),
-  ]),
-  makeGraph(graphParent, "Ручной момент", "Н·м", [series("Момент", s => s.disturbance.torque, "#f7c77b")]),
-];
-
-const readingNames = ["Положение", "Угол", "Скорость", "Угловая скорость"];
-const outputs = readingNames.map((name) => {
-  const tile = document.createElement("div");
-  tile.className = "reading";
-  const title = document.createElement("span");
-  title.textContent = name;
-  const value = document.createElement("output");
-  tile.append(title, value);
-  byId("readings").append(tile);
-  return value;
-});
+const driveCheck = () => stand.pulse === "left-switch" || stand.pulse === "right-switch";
+let graphs = buildGraphs(model, false);
+const outputs = readings(byId("readings"), ["Положение", "Угол", "Скорость", "Угловая скорость"]);
+const metrics = readings(byId("metrics"), ["Макс. отклонение", "Вход в ±2°", "Удержание ±2°", "Переход на LQR", "Ограничения"]);
+const comparisons: string[][] = [];
+let renderedEvents = 0;
 
 function say(text: string) { message.textContent = text; }
 
@@ -62,11 +50,27 @@ function setRunning(value: boolean) {
   play.textContent = running ? "Пауза" : "Старт";
   step.disabled = running;
   controller.disabled = running;
+  for (const id of ["level", "scenario"]) byId<HTMLSelectElement>(id).disabled = running;
   byId<HTMLFieldSetElement>("parameter-fields").disabled = running;
   if (value) previousFrame = performance.now();
 }
 
 function note() {
+  if (isStand()) {
+    const changed = JSON.stringify(stand.profile.mechanics) !== JSON.stringify(defaultStand().profile.mechanics) ||
+      stand.controlPeriod !== defaultStand().controlPeriod ||
+      JSON.stringify(stand.profile.transmission) !== JSON.stringify(defaultStand().profile.transmission) ||
+      JSON.stringify(stand.profile.drive) !== JSON.stringify(defaultStand().profile.drive);
+    const explanation = driveCheck() ? "Сначала привод движется к концевику, затем отъезжает. Команда скорости ±0,3 м/с." :
+      stand.control === "off" ? "Управляющая команда равна нулю." :
+      stand.control === "lqr" ? "Команда ускорения. LQR рассчитан для demo-stand-v1 при такте 5 мс." :
+      notes[stand.control] + " Команда ускорения.";
+    byId("control-note").textContent = explanation + (changed && stand.control !== "off" ? " Проверьте коэффициенты для текущего профиля." : "");
+    byId("position-source").textContent = stand.profile.positionSensor.kind === "encoder" ?
+      "Источник положения — линейный энкодер." : "Источник положения — накопленные микрошаги привода.";
+    byId("profile-label").textContent = stand.profile.name;
+    return;
+  }
   const changed = Object.entries(defaultTheory().mechanics).some(([key, value]) => config.mechanics[key as keyof typeof config.mechanics] !== value) ||
     config.maxForce !== defaultTheory().maxForce;
   byId("control-note").textContent = notes[config.control] +
@@ -78,8 +82,10 @@ function reset() {
   drag = undefined;
   result = "";
   say("");
-  initial = config.initial;
-  run = new Run(createTheory(config, disturbance));
+  initial = active().initial;
+  run = new Run(isStand() ? createStand(stand) : createTheory(config, disturbance));
+  byId("event-list").replaceChildren();
+  renderedEvents = 0;
   note();
 }
 
@@ -113,6 +119,7 @@ function setInitialFromDrag() {
 }
 
 canvas.addEventListener("pointerdown", (event) => {
+  if (isStand()) return;
   const positioning = interaction.value === "initial";
   if (positioning && running) return;
   const g = geometry(positioning ? initial : run.simulation.state);
@@ -147,7 +154,9 @@ function advance() {
     run.step();
     const { simulation } = run;
     if (simulation.stopped) result = "Достигнута физическая граница рельса.";
-    else if (config.control === "swing-up" && simulation.time >= 15 && run.capture === undefined) {
+    else if (isStand() && driveCheck() && simulation.time >= 1.5) {
+      result = "Проверка концевика завершена.";
+    } else if (active().control === "swing-up" && simulation.time >= 15 && run.capture === undefined) {
       result = "За 15 с захват верхней вертикали не произошёл.";
     } else if (simulation.time >= 60) {
       result = "Прогон завершён через 60 с.";
@@ -158,7 +167,6 @@ function advance() {
   if (result) { setRunning(false); say(result); }
 }
 
-const format = (value: number, digits = 3) => value.toLocaleString("ru-RU", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 function put(element: HTMLElement, value: string) {
   if (element.textContent !== value) element.textContent = value;
 }
@@ -166,14 +174,32 @@ function put(element: HTMLElement, value: string) {
 function render() {
   const { state, time, events } = run.simulation;
   const latest = run.latest;
-  const shown = !running && interaction.value === "initial" ? initial : state;
-  drawTheory(canvas, shown, config.mechanics, config.rail, disturbance(time, shown), latest?.applied.appliedForce ?? 0, checked("tangent"), checked("radial"));
+  const shown = !isStand() && !running && interaction.value === "initial" ? initial : state;
+  if (isStand()) standScene.draw(canvas, shown, stand.profile, latest);
+  else drawTheory(canvas, shown, config.mechanics, config.rail, disturbance(time, shown), latest?.applied.appliedForce ?? 0, checked("tangent"), checked("radial"));
   put(byId("clock"), format(time) + " с");
   const phase = result ? "Прогон завершён" : latest ? phases[latest.phase] : "Пауза";
   put(byId("phase"), !running && time && !result ? phase + " · пауза" : phase);
-  const readings = [format(shown.x) + " м", format(wrapAngle(shown.phi) * DEG, 1) + "°", format(shown.v) + " м/с", format(shown.omega * DEG, 1) + " °/с"];
-  outputs.forEach((output, index) => put(output, readings[index]));
+  const values = [format(shown.x) + " м", format(wrapAngle(shown.phi) * DEG, 1) + "°", format(shown.v) + " м/с", format(shown.omega * DEG, 1) + " °/с"];
+  outputs.forEach((output, index) => put(output, values[index]));
+  const data = runMetrics();
+  metrics.forEach((output, index) => put(output, data[index]));
+  for (const event of events.slice(renderedEvents)) {
+    const item = document.createElement("li");
+    item.textContent = `${format(event.time)} с · ${eventDescription(event)}`;
+    byId("event-list").append(item);
+  }
+  renderedEvents = events.length;
   for (const graph of graphs) graph.draw(run.plot, events, time);
+}
+
+function runMetrics() {
+  const time = (value: number | undefined) => value === undefined ? "—" : format(value) + " с";
+  return [
+    format(run.maximumAngle, 1) + "°", time(run.settledAt), time(run.holdLength),
+    active().control === "swing-up" ? time(run.capture) : "—",
+    String(run.simulation.events.filter(event => event.kind === "limit").length),
+  ];
 }
 
 function frame(timestamp: number) {
@@ -190,15 +216,40 @@ function frame(timestamp: number) {
 }
 
 function showFields() {
-  showInitial(config.initial, config.rail);
-  showGains(config);
-  showMechanics(config);
+  const standMode = isStand();
+  const rail = standMode ? stand.profile.rail : config.rail;
+  const advanced = standMode && stand.level === 3;
+  showInitial(active().initial, rail);
+  showGains({ ...active(), rail });
+  byId("model-fields").replaceChildren();
+  byId("stand-model-fields").replaceChildren();
+  byId("sources-fields").replaceChildren();
+  if (!standMode) showMechanics(config);
+  if (advanced) showStandSettings(stand);
+  byId("stand-model").hidden = byId("stand-sources").hidden = !advanced;
+  controller.value = active().control;
+  for (const option of controller.options) {
+    option.disabled = standMode && (driveCheck() ? option.value !== "off" : stand.level === 1 && option.value !== "pid");
+  }
+  byId<HTMLSelectElement>("level").value = String(stand.level);
+  byId<HTMLSelectElement>("scenario").value = stand.pulse;
 }
 
 function apply() {
   if (!form.reportValidity()) return false;
   try {
-    config = readMechanics(readGains({ ...config, initial: readInitial() }));
+    if (isStand()) {
+      const withGains = readGains({ ...stand, initial: readInitial() });
+      const updated = stand.level === 3 ? readStandSettings(withGains) : withGains;
+      const { rail } = updated.profile;
+      if (updated.initial.x < rail.min || updated.initial.x > rail.max || updated.targetX < rail.min || updated.targetX > rail.max) {
+        throw new RangeError("Начальное и опорное положения должны лежать в пределах хода.");
+      }
+      stand = updated;
+      showFields();
+    } else {
+      config = readMechanics(readGains({ ...config, initial: readInitial() }));
+    }
     reset();
     return true;
   } catch (error) {
@@ -221,16 +272,81 @@ step.addEventListener("click", () => {
 byId("reset").addEventListener("click", () => { reset(); showFields(); });
 controller.addEventListener("change", () => {
   const control = controller.value as DemoControl;
-  const newInitial = control === "swing-up" || config.control === "swing-up" ? defaultTheory(control).initial : config.initial;
-  config = { ...config, control, initial: newInitial };
+  const old = active();
+  const newInitial = control === "swing-up" || old.control === "swing-up" ? defaultTheory(control).initial : old.initial;
+  if (isStand()) stand = { ...stand, control, initial: newInitial };
+  else config = { ...config, control, initial: newInitial };
   reset();
   showFields();
 });
 byId("gains-default").addEventListener("click", () => {
-  const { pid, gains, targetX } = defaultTheory();
-  showGains({ ...config, pid, gains, targetX });
+  const { pid, gains, targetX } = isStand() ? defaultStand() : defaultTheory();
+  showGains({ ...active(), rail: isStand() ? stand.profile.rail : config.rail, pid, gains, targetX });
 });
 byId("model-default").addEventListener("click", () => showMechanics(defaultTheory()));
-showFields();
-note();
+byId("level").addEventListener("change", () => {
+  const level = Number(value("level")) as StandExperiment["level"];
+  stand = { ...stand, level, ...(level === 1 ? { control: "pid", pulse: "none" } : {}) };
+  finishStandChange();
+});
+byId("scenario").addEventListener("change", () => {
+  stand = applyStandScenario(stand, value("scenario") as StandExperiment["pulse"]);
+  if (stand.level === 1 && driveCheck()) stand = { ...stand, level: 2 };
+  finishStandChange();
+});
+byId("calibrate").addEventListener("click", () => {
+  byId<HTMLInputElement>("angle-zero").value = byId<HTMLInputElement>("angle-raw").value;
+  if (apply()) say("Виртуальный нуль установлен в верхней вертикали.");
+});
+byId("zoom-in").addEventListener("click", () => standScene.zoom(1.17));
+byId("zoom-out").addEventListener("click", () => standScene.zoom(1 / 1.17));
+byId("camera-reset").addEventListener("click", () => standScene.reset());
+byId("save-csv").addEventListener("click", () => {
+  if (run.latest) download("pendulum-stand.csv", standCsv(run), "text/csv;charset=utf-8");
+  else say("Запустите прогон перед выгрузкой.");
+});
+byId("compare").addEventListener("click", () => {
+  if (!run.latest || running) { say("Приостановите прогон перед сравнением."); return; }
+  const label = controller.selectedOptions[0].textContent ?? stand.control;
+  comparisons.push([label, format(run.simulation.time) + " с", ...runMetrics()]);
+  const table = document.createElement("table");
+  const head = table.createTHead().insertRow();
+  for (const label of ["Регулятор", "Время", "Макс. угол", "Вход в ±2°", "Удержание", "Переход", "Ограничения"]) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    head.append(cell);
+  }
+  const body = table.createTBody();
+  for (const values of comparisons) {
+    const row = body.insertRow();
+    for (const text of values) row.insertCell().textContent = text;
+  }
+  byId("comparisons").replaceChildren(table);
+  byId("comparisons").hidden = false;
+});
+
+function finishStandChange() {
+  showFields();
+  reset();
+  graphs = buildGraphs(model, driveCheck());
+}
+
+function showMode() {
+  model = location.hash === "#stand" ? "stand" : "theory";
+  const standMode = isStand();
+  canvas.dataset.model = model;
+  canvas.setAttribute("aria-label", standMode ? "Трёхмерная сцена стенда" : "Каретка с маятником");
+  byId("mode-title").textContent = standMode ? "Мой стенд" : "Теория";
+  byId("profile-label").textContent = standMode ? stand.profile.name : "Демонстрационный профиль";
+  for (const id of ["stand-results", "stand-controls", "stand-notes", "camera"]) byId(id).hidden = !standMode;
+  for (const id of ["interaction-label", "theory-model", "theory-notes"]) byId(id).hidden = standMode;
+  byId("comparisons").hidden = !standMode || !comparisons.length;
+  byId("tab-" + model).setAttribute("aria-current", "page");
+  byId("tab-" + (standMode ? "theory" : "stand")).removeAttribute("aria-current");
+  finishStandChange();
+}
+
+window.addEventListener("hashchange", showMode);
+showMode();
 requestAnimationFrame(frame);

@@ -9,14 +9,18 @@
 <body>
   <header class="masthead">
     <div class="brand"><span class="mark" aria-hidden="true">∠</span><h1>Обратный маятник</h1></div>
-    <nav aria-label="Режим симулятора"><a href="#theory" aria-current="page">Теория</a></nav>
+    <nav aria-label="Режим симулятора"><a href="#theory" id="tab-theory" aria-current="page">Теория</a><a href="#stand" id="tab-stand">Мой стенд</a></nav>
   </header>
   <main>
-    <div class="heading"><div><p class="eyebrow">ДЕМОНСТРАЦИОННЫЙ ПРОФИЛЬ</p><h2 id="mode-title">Теория</h2></div><output id="clock">0,000 с</output></div>
+    <div class="heading"><div><p class="eyebrow" id="profile-label">ДЕМОНСТРАЦИОННЫЙ ПРОФИЛЬ</p><h2 id="mode-title">Теория</h2></div><output id="clock">0,000 с</output></div>
     <div class="workspace">
       <div class="primary">
         <section class="panel stage" aria-label="Сцена симуляции">
-          <div class="stage-head"><strong id="phase">Пауза</strong><label id="interaction-label">Мышь <select id="interaction"><option value="disturbance">Возмущение</option><option value="initial">Начальные условия</option></select></label></div>
+          <div class="stage-head">
+            <strong id="phase">Пауза</strong>
+            <label id="interaction-label">Мышь <select id="interaction"><option value="disturbance">Возмущение</option><option value="initial">Начальные условия</option></select></label>
+            <div class="toggles" id="camera" hidden><button type="button" id="zoom-out" aria-label="Уменьшить масштаб">−</button><button type="button" id="zoom-in" aria-label="Увеличить масштаб">+</button><button type="button" id="camera-reset">Стандартный вид</button></div>
+          </div>
           <canvas id="scene" aria-label="Каретка с маятником">Сцена каретки с маятником</canvas>
           <div class="transport">
             <button id="play" class="accent" type="button">Старт</button>
@@ -26,6 +30,16 @@
           </div>
         </section>
         <section class="panel readings" id="readings" aria-label="Текущее состояние"></section>
+        <section class="panel settings-panel" id="run-results">
+          <h3>Результаты прогона</h3>
+          <div class="readings result-grid" id="metrics"></div>
+          <details><summary>События</summary><ol id="event-list"></ol></details>
+          <div class="toggles" id="stand-results" hidden>
+            <button type="button" id="save-csv">Скачать CSV</button>
+            <button type="button" id="compare">Добавить к сравнению</button>
+          </div>
+          <div id="comparisons" hidden></div>
+        </section>
         <div class="toggles event-legend" aria-label="Метки графиков">
           <span class="phase-key">● Фаза регулятора</span><span class="disturbance-key">● Возмущение</span><span class="limit-key">● Ограничение</span>
         </div>
@@ -34,13 +48,19 @@
       <aside class="settings">
         <section class="panel settings-panel">
           <h3>Управление</h3>
+          <div id="stand-controls" class="fields" hidden>
+            <label>Уровень <select id="level"><option value="1">Настройка PID</option><option value="2">Выбор регулятора</option><option value="3" selected>Полный эксперимент</option></select></label>
+            <label>Сценарий <select id="scenario"><option value="none">По начальным условиям</option><option value="torque">Импульс момента</option><option value="left-switch">Левый концевик</option><option value="right-switch">Правый концевик</option></select></label>
+          </div>
           <label class="stack">Регулятор <select id="controller"><option value="off">Без управления</option><option value="pid">PID · удержание</option><option value="lqr" selected>LQR · удержание</option><option value="swing-up">Подъём снизу · LQR</option></select></label>
           <p id="control-note"></p>
           <form id="parameters">
             <fieldset id="parameter-fields">
               <details open><summary>Начальные условия</summary><div id="initial-fields" class="fields"></div></details>
               <details><summary>Коэффициенты регулятора</summary><div id="gain-fields" class="fields"></div><button id="gains-default" type="button">Вернуть пресет</button></details>
-              <details><summary>Физическая модель</summary><div id="model-fields" class="fields"></div><button id="model-default" type="button">Вернуть профиль</button></details>
+              <details id="theory-model"><summary>Физическая модель</summary><div id="model-fields" class="fields"></div><button id="model-default" type="button">Вернуть профиль</button></details>
+              <details id="stand-model" hidden><summary>Профиль стенда и датчики</summary><div id="stand-model-fields" class="fields"></div><button type="button" id="calibrate">Установить виртуальный нуль сверху</button></details>
+              <details id="stand-sources" hidden><summary>Происхождение параметров</summary><div id="sources-fields" class="fields"></div></details>
               <button class="apply" type="submit">Применить и сбросить</button>
             </fieldset>
           </form>
@@ -51,6 +71,11 @@
           <p>Угол φ отсчитывается от верхней вертикали. У CTMS θ = π + φ. Верхнее равновесие неустойчиво. При смещении шарнира вправо маятник получает относительное ускорение влево.</p>
           <p>Реакция шарнира связывает каретку и стержень. Момент инерции относительно шарнира равен I + ml². Касательная скорость центра масс относительно шарнира равна lω, центростремительное ускорение равно lω². Линеаризация описывает малые отклонения, а регулятор рассчитывает команду по состоянию модели.</p>
           <div class="toggles"><label><input id="tangent" type="checkbox"> Касательная скорость</label><label><input id="radial" type="checkbox"> Центростремительное ускорение</label></div>
+        </section>
+        <section class="panel settings-panel" id="stand-notes" hidden>
+          <h3>Шаговый привод</h3>
+          <p>Передача пересчитывает скорость в частоту микрошагов. При движении к активному концевику привод тормозит с предельным ускорением. Физический край останавливает прогон.</p>
+          <p id="position-source"></p>
         </section>
       </aside>
     </div>

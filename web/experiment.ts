@@ -58,6 +58,7 @@ export class Run {
   readonly plot: Sample[] = [];
   latest?: Sample;
   capture?: number;
+  settledAt?: number;
   maximumAngle = 0;
   holdLength = 0;
   #insideSince?: number;
@@ -86,6 +87,7 @@ export class Run {
     if (sample.phase === "hold" && angle <= 2) {
       this.#insideSince ??= sample.time - physicsStep;
       this.holdLength = Math.max(this.holdLength, sample.time - this.#insideSince);
+      if (this.holdLength >= 2 - 1e-10) this.settledAt ??= this.#insideSince;
     } else {
       this.#insideSince = undefined;
     }
