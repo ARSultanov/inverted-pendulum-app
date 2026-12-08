@@ -63,6 +63,9 @@ export class Run {
   holdLength = 0;
   #insideSince?: number;
   #lastPlotTime = -1;
+  #lastEventCount = 0;
+  #disturbed = false;
+  goalStart = 0;
 
   constructor(simulation: Simulation<Command>) {
     this.simulation = simulation;
@@ -74,17 +77,26 @@ export class Run {
     if (!sample) return;
     this.latest = sample;
     this.history.push(sample);
-    if (sample.time - this.#lastPlotTime >= .019 || sample.applied.stopped) {
+    const eventCount = this.simulation.events.length;
+    if (sample.time - this.#lastPlotTime >= .019 || eventCount !== this.#lastEventCount || sample.applied.stopped) {
       this.plot.push(sample);
       this.#lastPlotTime = sample.time;
-      if (this.plot.length > 1100) this.plot.shift();
+      while (this.plot.length > 1 && this.plot[0].time < sample.time - 20) this.plot.shift();
     }
+    this.#lastEventCount = eventCount;
     if (sample.phase === "hold") {
       this.capture ??= this.simulation.events.find((event) => event.kind === "phase" && event.phase === "hold")?.time;
     }
     const angle = Math.abs(wrapAngle(sample.state.phi)) * DEG;
     this.maximumAngle = Math.max(this.maximumAngle, angle);
-    if (sample.phase === "hold" && angle <= 2) {
+    const disturbed = sample.disturbance.force !== 0 || sample.disturbance.torque !== 0;
+    if (disturbed !== this.#disturbed) {
+      this.goalStart = sample.time - physicsStep;
+      this.settledAt = this.#insideSince = undefined;
+      this.holdLength = 0;
+      this.#disturbed = disturbed;
+    }
+    if (!disturbed && sample.phase === "hold" && angle <= 2) {
       this.#insideSince ??= sample.time - physicsStep;
       this.holdLength = Math.max(this.holdLength, sample.time - this.#insideSince);
       if (this.holdLength >= 2 - 1e-10) this.settledAt ??= this.#insideSince;

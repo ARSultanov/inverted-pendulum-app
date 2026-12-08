@@ -2,7 +2,7 @@ import { compileFormula } from "../src/controllers/formula.ts";
 import type { PidSettings } from "../src/controllers/pid.ts";
 import { stepsPerMetre } from "../src/stand.ts";
 import type { Gains } from "./experiment.ts";
-import { defaultStand, type BenchProfile, type Source, type StandExperiment } from "./stand-experiment.ts";
+import { defaultStand, sourceGroups, type BenchProfile, type Source, type StandExperiment } from "./stand-experiment.ts";
 import { validateStandGeometry } from "./stand-settings.ts";
 
 type JsonRecord = Record<string, unknown>;
@@ -12,7 +12,6 @@ const sources = ["example", "measured", "estimated"] as const;
 const controls = ["off", "pid", "lqr", "swing-up"] as const;
 const scenarios = ["none", "torque", "left-switch", "right-switch"] as const;
 const inputModes = ["sensor", "true-state"] as const;
-const sourceGroups = ["mechanics", "transmission", "drive", "angleSensor", "positionSensor", "switches", "view"];
 
 function problem(field: string, reason: string): never { throw new RangeError(`${field} — ${reason}`); }
 
@@ -48,13 +47,15 @@ function profileFrom(value: unknown): BenchProfile {
   const data = object(value, "profile");
   const n = rule(data, "mechanics"), rail = rule(data, "rail"), switches = rule(data, "switches");
   const view = rule(data, "view"), drive = rule(data, "drive");
+  const railMin = rail("min", -30, 0), railMax = rail("max", 0, 30);
+  const viewData = object(data.view, "view");
   const angle = rule(data, "angleSensor"), position = rule(data, "positionSensor"), transmission = rule(data, "transmission");
   const angleData = object(data.angleSensor, "angleSensor"), positionData = object(data.positionSensor, "positionSensor");
   const transmissionData = object(data.transmission, "transmission");
   const sourceData = object(data.sources, "sources");
   const provenance: Record<string, Source> = {};
   for (const [key, value] of Object.entries(sourceData)) {
-    if (!sourceGroups.includes(key)) problem("sources." + key, "неизвестная группа");
+    if (!Object.hasOwn(sourceGroups, key)) problem("sources." + key, "неизвестная группа");
     provenance[key] = oneOf(value, "sources." + key, sources);
   }
   const profile: BenchProfile = {
@@ -64,7 +65,7 @@ function profileFrom(value: unknown): BenchProfile {
       rodLength: n("rodLength", .01, 5), comDistance: n("comDistance", .001, 5), comInertia: n("comInertia", .000001, 100),
       cartDamping: n("cartDamping", 0, 10), pivotDamping: n("pivotDamping", 0, .1), gravity: n("gravity", .1, 100),
     },
-    rail: { min: rail("min", -30, 0), max: rail("max", 0, 30) },
+    rail: { min: railMin, max: railMax },
     switches: { left: switches("left", -30, 30), right: switches("right", -30, 30) },
     transmission: {
       motorTurnsPerPulleyTurn: transmission("motorTurnsPerPulleyTurn", .01, 100),
@@ -87,6 +88,7 @@ function profileFrom(value: unknown): BenchProfile {
         { kind: "encoder", resolution: position("resolution", 1e-8, 1) }),
     },
     view: {
+      railLength: viewData.railLength === undefined ? railMax - railMin : view("railLength", .1, 40),
       railWidth: view("railWidth", .001, 5), cartLength: view("cartLength", .001, 5), cartWidth: view("cartWidth", .001, 5),
       pivotHeight: view("pivotHeight", .001, 5), idlerRadius: view("idlerRadius", .001, 5),
       beltWidth: view("beltWidth", .001, 5), motorLength: view("motorLength", .001, 5),

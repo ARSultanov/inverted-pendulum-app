@@ -86,6 +86,12 @@ export class Simulation<C extends Command> {
       this.#disturbed = disturbed;
     }
     const applied = plant.step(this.#state, physicsStep, external);
+    if (![applied.state.x, applied.state.v, applied.state.phi, applied.state.omega, applied.cartAcceleration].every(Number.isFinite)) {
+      const message = "Численный расчёт вышел за пределы конечных значений.";
+      this.#events.push({ time: startTime, kind: "error", message });
+      this.#stopped = true;
+      throw new RangeError(message);
+    }
     this.#tick += 1;
     this.#state = applied.state;
     this.#stopped = applied.stopped ?? false;

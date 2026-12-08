@@ -9,7 +9,12 @@ import { makeStandPlant, type StandProfile } from "../src/stand.ts";
 import { DEG, type TheoryExperiment } from "./experiment.ts";
 
 export type Source = "example" | "measured" | "estimated";
+export const sourceGroups = {
+  mechanics: "Механика", transmission: "Передача", drive: "Привод", angleSensor: "Энкодер угла",
+  positionSensor: "Положение каретки", switches: "Концевики", view: "Размеры сцены",
+};
 export type StandView = {
+  railLength: number;
   railWidth: number;
   cartLength: number;
   cartWidth: number;
@@ -39,8 +44,10 @@ export function defaultStand(control: DemoControl = "lqr"): StandExperiment {
     profile: {
       ...profile,
       name: "Демонстрационный стенд",
-      view: { railWidth: .16, cartLength: .17, cartWidth: .13, pivotHeight: .075, idlerRadius: .019, beltWidth: .012, motorLength: .09 },
-      sources: {},
+      angleSensor: { ...profile.angleSensor, rawUprightCount: 0 },
+      view: { railLength: profile.rail.max - profile.rail.min, railWidth: .16, cartLength: .17, cartWidth: .13,
+        pivotHeight: .075, idlerRadius: .019, beltWidth: .012, motorLength: .09 },
+      sources: Object.fromEntries(Object.keys(sourceGroups).map(key => [key, "example"] as const)),
     },
     control, controlPeriod: demoTiming.controlPeriod, level: 3, pulse: "none",
     initial: control === "swing-up" ? DOWNWARD : { x: 0, v: 0, phi: 5 / DEG, omega: 0 },

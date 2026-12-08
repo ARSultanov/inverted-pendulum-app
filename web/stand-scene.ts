@@ -67,6 +67,21 @@ export class StandScene {
       event.preventDefault();
       this.zoom(event.deltaY < 0 ? 1.1 : 1 / 1.1);
     }, { passive: false });
+    canvas.addEventListener("keydown", (event) => {
+      if (canvas.dataset.model !== "stand") return;
+      const step = .13;
+      switch (event.key) {
+        case "ArrowLeft": this.#yaw -= step; break;
+        case "ArrowRight": this.#yaw += step; break;
+        case "ArrowUp": this.#pitch = clamp(this.#pitch - step, -.85, 1.15); break;
+        case "ArrowDown": this.#pitch = clamp(this.#pitch + step, -.85, 1.15); break;
+        case "+": case "=": this.zoom(1.17); break;
+        case "-": this.zoom(1 / 1.17); break;
+        case "Home": this.reset(); break;
+        default: return;
+      }
+      event.preventDefault();
+    });
   }
 
   zoom(factor: number) { this.#zoom = clamp(this.#zoom * factor, .5, 3); }
@@ -78,7 +93,8 @@ export class StandScene {
     const { ctx, width, height } = screen;
     const { rail, mechanics, view, switches, transmission } = profile;
     const centre = (rail.max + rail.min) / 2;
-    const span = rail.max - rail.min;
+    const span = view.railLength;
+    const trackLeft = centre - span / 2, trackRight = centre + span / 2;
     const scale = this.#zoom * Math.min((width - 65) / (span + view.motorLength + view.cartLength), height / (2.5 * (mechanics.rodLength + view.pivotHeight)));
     const yawCos = Math.cos(this.#yaw), yawSin = Math.sin(this.#yaw);
     const pitchCos = Math.cos(this.#pitch), pitchSin = Math.sin(this.#pitch);
@@ -94,15 +110,15 @@ export class StandScene {
     ctx.fillStyle = "#0e1721";
     ctx.fillRect(0, 0, width, height);
     for (let line = 0; line <= 12; line++) {
-      const gridX = rail.min + line * span / 12;
+      const gridX = trackLeft + line * span / 12;
       const [x1, y1] = project([gridX, -.113, -view.railWidth * 2]);
       const [x2, y2] = project([gridX, -.113, view.railWidth * 2]);
       segment(ctx, x1, y1, x2, y2, "#283949");
     }
     for (let line = -4; line <= 4; line++) {
       const z = line * view.railWidth / 2;
-      const [x1, y1] = project([rail.min, -.113, z]);
-      const [x2, y2] = project([rail.max, -.113, z]);
+      const [x1, y1] = project([trackLeft, -.113, z]);
+      const [x2, y2] = project([trackRight, -.113, z]);
       segment(ctx, x1, y1, x2, y2, "#283949");
     }
     const faces: Face[] = [];
@@ -111,9 +127,9 @@ export class StandScene {
     const radius = "effectiveRadius" in transmission ? transmission.effectiveRadius : transmission.toothPitch * transmission.pulleyTeeth / (2 * Math.PI);
     const beltZ = view.railWidth * .68;
     const displacement = (sample?.applied.stepPosition ?? 0) / stepsPerMetre(profile);
-    wheel(faces, [rail.min, -.034, beltZ], radius, view.beltWidth, displacement / radius, motor);
-    wheel(faces, [rail.max, -.034, beltZ], view.idlerRadius, view.beltWidth, displacement / view.idlerRadius, metal);
-    box(faces, [rail.min - view.motorLength / 2, -.035, beltZ + .025], [view.motorLength, .082, .07], motor);
+    wheel(faces, [trackLeft, -.034, beltZ], radius, view.beltWidth, displacement / radius, motor);
+    wheel(faces, [trackRight, -.034, beltZ], view.idlerRadius, view.beltWidth, displacement / view.idlerRadius, metal);
+    box(faces, [trackLeft - view.motorLength / 2, -.035, beltZ + .025], [view.motorLength, .082, .07], motor);
     for (const sign of [-1, 1]) {
       const difference = view.idlerRadius - radius;
       box(faces, [centre, -.034 + sign * (radius + view.idlerRadius) / 2, beltZ], [Math.hypot(span, difference), .005, view.beltWidth], belt, -Math.atan2(sign * difference, span));

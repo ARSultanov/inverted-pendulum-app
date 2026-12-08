@@ -71,21 +71,75 @@ try {
   await retry(async () => assert.equal(await evaluate("document.querySelector('#phase').textContent"), "Удержание"));
   await evaluate("document.querySelector('#play').click()");
   await retry(async () => assert.equal(await evaluate("document.querySelector('#phase').textContent"), "Удержание · пауза"));
-  await evaluate("location.hash = '#stand'");
-  await retry(async () => assert.equal(await evaluate("document.querySelectorAll('.graph').length"), 8));
-  assert.equal(await evaluate("document.querySelector('#scene').dataset.model"), "stand");
   await evaluate(`const choose = (id, value) => {
     const field = document.getElementById(id);
     field.value = value;
     field.dispatchEvent(new Event('change'));
   };
-  choose('angle-kind', 'shaft');
+  choose('controller', 'lqr'); choose('interaction', 'initial');`);
+  const sceneGeometry = () => evaluate(`(async () => {
+    const { theoryGeometry } = await import('/web/canvas.ts');
+    const { defaultTheory, DEG } = await import('/web/experiment.ts');
+    const { mechanics, rail } = defaultTheory();
+    const { x, y, width, height } = document.querySelector('#scene').getBoundingClientRect();
+    const state = { x: document.querySelector('#initial-x').valueAsNumber, phi: document.querySelector('#initial-phi').valueAsNumber / DEG, v: 0, omega: 0 };
+    const geometry = theoryGeometry(width, height, state, mechanics, rail);
+    return { x: x + geometry.x, y: y + geometry.y, tipX: x + geometry.tipX, tipY: y + geometry.tipY };
+  })()`);
+  const mouse = (type: string, x: number, y: number, pressed: boolean) => send("Input.dispatchMouseEvent", {
+    type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: pressed ? 1 : 0, clickCount: 1,
+  });
+  const drag = async (x: number, y: number, dx: number) => {
+    await mouse("mousePressed", x, y, true);
+    await mouse("mouseMoved", x + dx, y, true);
+    await evaluate("new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+    await mouse("mouseReleased", x + dx, y, false);
+  };
+  const cart = await sceneGeometry();
+  const hit = await evaluate(`document.elementFromPoint(${cart.x}, ${cart.y + 13})?.id`);
+  assert.equal(hit, "scene", JSON.stringify(cart));
+  await evaluate(`globalThis.pointerTrace = [];
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'lostpointercapture']) {
+      document.querySelector('#scene').addEventListener(type, event => {
+        pointerTrace.push([type, event.offsetX, event.offsetY, event.buttons]);
+      });
+    }`);
+  await drag(cart.x, cart.y + 13, 30);
+  const draggedX = await evaluate("document.querySelector('#initial-x').valueAsNumber");
+  assert(draggedX > 0.05, JSON.stringify({ draggedX, cart, trace: await evaluate("pointerTrace") }));
+  const rod = await sceneGeometry();
+  await drag(rod.tipX, rod.tipY, 20);
+  await retry(async () => assert(await evaluate("document.querySelector('#initial-phi').valueAsNumber > 10")));
+  await evaluate(`document.querySelector('#initial-x').value = '0';
+    document.querySelector('#initial-phi').value = '5';
+    choose('interaction', 'disturbance'); document.querySelector('#speed').value = '1';
+    document.querySelector('#play').click();`);
+  const centre = await sceneGeometry();
+  await mouse("mousePressed", centre.x, centre.y + 13, true);
+  await mouse("mouseMoved", centre.x + 42, centre.y + 13, true);
+  await retry(async () => assert.match(await evaluate("document.querySelector('#event-list').textContent"), /Начало возмущения/));
+  await mouse("mouseReleased", centre.x + 42, centre.y + 13, false);
+  await retry(async () => assert.match(await evaluate("document.querySelector('#event-list').textContent"), /Конец возмущения/));
+  await evaluate("document.querySelector('#play').click()");
+  const endState = () => evaluate("document.querySelector('#clock').textContent + document.querySelector('#readings').textContent");
+  await retry(async () => assert.match(await evaluate("document.querySelector('#phase').textContent"), /пауза/));
+  const original = await endState();
+  await evaluate("document.querySelector('#replay').click()");
+  await retry(async () => assert.equal(await evaluate("document.querySelector('#message').textContent"), "Повтор прогона завершён."));
+  assert.equal(await endState(), original);
+  await evaluate("location.hash = '#stand'");
+  await retry(async () => assert.equal(await evaluate("document.querySelectorAll('.graph').length"), 8));
+  assert.equal(await evaluate("document.querySelector('#scene').dataset.model"), "stand");
+  await evaluate(`choose('angle-kind', 'shaft');
   document.querySelector('#angle-raw').value = '120';
   document.querySelector('#calibrate').click();`);
   assert.equal(await evaluate("document.querySelector('#angle-zero').value"), "120");
   for (const side of ["left", "right"]) {
     await evaluate(`choose('scenario', '${side}-switch'); document.querySelector('#play').click();`);
-    await retry(async () => assert.equal(await evaluate("document.querySelector('#phase').textContent"), "Прогон завершён"));
+    await retry(async () => {
+      assert.equal(await evaluate("document.querySelector('#message').textContent"), "Проверка концевика завершена.");
+      assert.equal(await evaluate("document.querySelector('#clock').textContent"), "1,500 с");
+    });
     const events = await evaluate("document.querySelector('#event-list').textContent");
     assert.match(events, side === "left" ? /Левый концевик.*Блокировка движения влево/ : /Правый концевик.*Блокировка движения вправо/);
     assert.doesNotMatch(events, /физический край/);
@@ -134,7 +188,7 @@ try {
   await retry(async () => assert.match(await evaluate("document.querySelector('#message').textContent"), /конечным числом/));
   assert.match(await evaluate("document.querySelector('#event-list').textContent"), /command.expression/);
   assert.deepEqual(errors, []);
-  console.log("Chrome: theory, playback, swing-up, stand, calibration, switches, comparison, CSV, import/export and formulas passed");
+  console.log("Chrome: initial-state drag, manual disturbance, playback, replay, swing-up, stand, calibration, switches, comparison, CSV, import/export and formulas passed");
 } finally {
   socket?.close();
   chrome?.kill();

@@ -1,6 +1,6 @@
 import { stepsPerMetre } from "../src/stand.ts";
 import { byId, number, numberFields } from "./fields.ts";
-import { defaultStand, type BenchProfile, type Source, type StandExperiment } from "./stand-experiment.ts";
+import { sourceGroups, type BenchProfile, type Source, type StandExperiment } from "./stand-experiment.ts";
 
 const mechanics = [
   ["cartMass", "Масса каретки · кг", .01, 100],
@@ -10,6 +10,7 @@ const mechanics = [
   ["comInertia", "Инерция в ЦМ · кг·м²", .000001, 100],
   ["cartDamping", "Трение каретки · Н·с/м", 0, 10],
   ["pivotDamping", "Трение шарнира · Н·м·с/рад", 0, .1],
+  ["gravity", "Свободное падение · м/с²", .1, 100],
 ] as const;
 const views = [
   ["railWidth", "Ширина рельса · м"],
@@ -40,11 +41,11 @@ export function showStandSettings(config: StandExperiment) {
   const { rail, transmission, drive, switches, angleSensor, positionSensor, sources } = profile;
   const fields = byId("stand-model-fields");
   const pitch = "toothPitch" in transmission;
-  const demo = defaultStand().profile;
   const steps = stepsPerMetre(profile);
   numberFields(fields, [
     { id: "track", label: "Полезный ход · м", value: rail.max - rail.min, min: .1, max: 30 },
     { id: "origin", label: "Ноль от левого края · м", value: -rail.min, min: 0, max: 30 },
+    { id: "rail-length", label: "Длина корпуса рельса · м", value: profile.view.railLength, min: .1, max: 40 },
     ...mechanics.map(([id, label, min, max]) => ({ id, label, min, max, value: profile.mechanics[id] })),
     ...views.map(([id, label]) => ({ id, label, min: .001, max: 5, value: profile.view[id] })),
     { id: "radius", label: "Радиус ведущего шкива · м", value: pitch ? transmission.toothPitch * transmission.pulleyTeeth / (2 * Math.PI) : transmission.effectiveRadius, min: .001, max: 1 },
@@ -53,8 +54,8 @@ export function showStandSettings(config: StandExperiment) {
     { id: "ratio", label: "Обороты мотора / шкива", value: transmission.motorTurnsPerPulleyTurn, min: .01, max: 100 },
     { id: "full-steps", label: "Полных шагов / оборот", value: drive.fullStepsPerTurn, min: 1, max: 10000, step: 1 },
     { id: "microsteps", label: "Микрошагов / шаг", value: drive.microsteps, min: 1, max: 1024, step: 1 },
-    { id: "max-speed", label: "Максимальная скорость · м/с", value: steps === stepsPerMetre(demo) && drive.maxStepRate === demo.drive.maxStepRate ? 3 : drive.maxStepRate / steps, min: .001, max: 30 },
-    { id: "max-accel", label: "Предельный разгон · м/с²", value: drive.maxStepAcceleration / steps, min: .001, max: 100 },
+    { id: "max-speed", label: "Максимальная скорость · м/с", value: Math.min(30, Math.max(.001, drive.maxStepRate / steps)), min: .001, max: 30 },
+    { id: "max-accel", label: "Предельный разгон · м/с²", value: Math.min(100, Math.max(.001, drive.maxStepAcceleration / steps)), min: .001, max: 100 },
     { id: "period", label: "Такт управления · мс", value: Math.round(config.controlPeriod * 1000), min: 1, max: 1000, step: 1 },
     { id: "left-limit", label: "Левая зона · м", value: switches.left, min: -30, max: 30 },
     { id: "right-limit", label: "Правая зона · м", value: switches.right, min: -30, max: 30 },
@@ -89,10 +90,7 @@ export function showStandSettings(config: StandExperiment) {
   update();
   const provenance = byId("sources-fields");
   provenance.replaceChildren();
-  for (const [key, label] of [
-    ["mechanics", "Механика"], ["transmission", "Передача"], ["drive", "Привод"],
-    ["angleSensor", "Энкодер угла"], ["positionSensor", "Положение каретки"], ["switches", "Концевики"], ["view", "Размеры сцены"],
-  ]) {
+  for (const [key, label] of Object.entries(sourceGroups)) {
     select(provenance, "source-" + key, label, sourceLabels, sources[key] ?? "example");
   }
 }
@@ -127,6 +125,7 @@ export function readStandSettings(config: StandExperiment): StandExperiment {
   const physical = { ...profile.mechanics };
   for (const [key] of mechanics) physical[key] = number(key);
   const view = { ...profile.view };
+  view.railLength = number("rail-length");
   for (const [key] of views) view[key] = number(key);
   const multiplier = stepsPerMetre(profile);
   const drive = { ...profile.drive, maxStepRate: number("max-speed") * multiplier, maxStepAcceleration: number("max-accel") * multiplier };
@@ -139,6 +138,7 @@ export function validateStandGeometry(profile: BenchProfile) {
   const { rail, switches, mechanics } = profile;
   if (!profile.name) throw new RangeError("Введите имя профиля.");
   if (!(rail.min <= 0 && rail.max >= 0 && rail.min < rail.max)) throw new RangeError("Ноль каретки должен находиться на рельсе.");
+  if (rail.max - rail.min > profile.view.railLength + 1e-10) throw new RangeError("Полезный ход не должен превышать длину корпуса рельса.");
   if (!(rail.min < switches.left && switches.left < switches.right && switches.right < rail.max)) {
     throw new RangeError("Концевики должны идти слева направо внутри физического хода.");
   }
